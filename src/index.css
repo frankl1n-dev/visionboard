@@ -1,0 +1,53 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: 'Figtree Variable', system-ui, sans-serif;
+  --font-serif: 'Newsreader Variable', Georgia, serif;
+  --color-paper: #f3f5f4;
+  --color-ink: #1d2a28;
+  --color-muted: #5b6966;
+  --color-line: #d7dedb;
+  --color-accent: #2f6f62;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+button:not(:disabled) {
+  cursor: pointer;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.surface {
+  background-color: var(--color-paper);
+  background-image: radial-gradient(#cdd6d3 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+.surface .moveable-control-box {
+  --moveable-color: var(--color-accent);
+}
+
+@layer components {
+  .btn {
+    @apply inline-flex items-center rounded-md border border-line bg-white px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:border-accent hover:text-accent;
+  }
+  .btn-primary {
+    @apply border-accent bg-accent text-white hover:bg-ink hover:text-white;
+  }
+  .field {
+    @apply w-full rounded-md border border-line bg-white px-2.5 py-1.5 text-sm;
+  }
+}

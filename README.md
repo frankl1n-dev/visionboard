@@ -1,0 +1,15 @@
+# Vision board
+
+Tableau de visualisation personnel : images, textes et objectifs, placés librement.
+
+```sh
+npm install
+npm run dev     # http://localhost:5180
+```
+
+Les données restent dans IndexedDB, dans le navigateur utilisé, et sont liées à l'adresse
+`localhost:5180`. Changer de navigateur ou de port affiche un tableau vide, et effacer les
+données du site efface le tableau : utiliser **Exporter** régulièrement.
+
+Raccourcis : flèches (déplacer, `Maj` pour aller plus vite), `Ctrl+D` (dupliquer),
+`Suppr` (supprimer), `Échap` (désélectionner), `Ctrl+V` (coller une image ou un texte).
