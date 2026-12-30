@@ -111,7 +111,16 @@ export interface GoalItem extends ItemBase {
   fastener: Fastener
 }
 
-export type Item = ImageItem | TextItem | GoalItem
+export interface QuoteItem extends ItemBase {
+  type: 'quote'
+  /** Phrases personnelles, une par ligne ; vide pour la liste intégrée. */
+  custom: string
+  fontSize: number
+  font: Font
+  color: string
+}
+
+export type Item = ImageItem | TextItem | GoalItem | QuoteItem
 export type Geometry = Pick<ItemBase, 'x' | 'y' | 'width' | 'height' | 'rotation'>
 
 /** Complète un tableau créé avant l'ajout des fonds. */
@@ -126,6 +135,8 @@ export function itemWithDefaults(item: Item): Item {
       return { ...item, frame: item.frame ?? 'none', caption: item.caption ?? '', fastener: item.fastener ?? 'none' }
     case 'text':
       return { ...item, font: item.font ?? 'serif' }
+    case 'quote':
+      return item
     case 'goal':
       return { ...item, fastener: item.fastener ?? 'none' }
   }

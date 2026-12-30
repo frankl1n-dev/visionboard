@@ -1,4 +1,4 @@
-import { BOARD_ID, clearImageUrls, db } from './db'
+import { db } from './db'
 import {
   BACKGROUNDS,
   CATEGORIES,
@@ -7,15 +7,14 @@ import {
   FRAMES,
   boardWithDefaults,
   itemWithDefaults,
-  type Background,
   type Board,
   type Item,
   type StoredImage,
 } from './types'
 
 const FORMAT = 'visionboard'
-/** 1 : première version. 2 : fonds, polices, cadres et fixations. */
-const VERSION = 2
+/** 1 : première version. 2 : fonds, polices, cadres et fixations. 3 : plusieurs tableaux, citations. */
+const VERSION = 3
 
 function toDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -26,17 +25,18 @@ function toDataUrl(blob: Blob): Promise<string> {
   })
 }
 
+/** Sauvegarde de tous les tableaux. */
 export async function exportBackup(): Promise<Blob> {
-  const [board, items, images] = await Promise.all([
-    db.boards.get(BOARD_ID),
-    db.items.where('boardId').equals(BOARD_ID).toArray(),
+  const [boards, items, images] = await Promise.all([
+    db.boards.toArray(),
+    db.items.toArray(),
     db.images.toArray(),
   ])
   const used = new Set(items.flatMap((i) => (i.type === 'image' ? [i.imageId] : [])))
   const encoded = await Promise.all(
     images.filter((i) => used.has(i.id)).map(async (i) => ({ id: i.id, data: await toDataUrl(i.blob) })),
   )
-  return new Blob([JSON.stringify({ format: FORMAT, version: VERSION, board, items, images: encoded })], {
+  return new Blob([JSON.stringify({ format: FORMAT, version: VERSION, boards, items, images: encoded })], {
     type: 'application/json',
   })
 }
@@ -47,6 +47,10 @@ const isStr = (v: unknown): v is string => typeof v === 'string'
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
 /** Champ ajouté en version 2 : absent des anciennes sauvegardes, sinon valeur connue. */
 const isOptionalKey = (v: unknown, of: object) => v === undefined || (isStr(v) && Object.hasOwn(of, v))
+
+function isBoard(v: unknown): v is Omit<Board, 'background'> & Partial<Board> {
+  return isObj(v) && isStr(v.id) && isStr(v.title) && isNum(v.createdAt) && isOptionalKey(v.background, BACKGROUNDS)
+}
 
 function isItem(v: unknown): v is Item {
   if (!isObj(v) || !isStr(v.id)) return false
@@ -62,6 +66,8 @@ function isItem(v: unknown): v is Item {
       )
     case 'text':
       return isStr(v.text) && isNum(v.fontSize) && isStr(v.color) && isOptionalKey(v.font, FONTS)
+    case 'quote':
+      return isStr(v.custom) && isNum(v.fontSize) && isStr(v.color) && isStr(v.font) && Object.hasOwn(FONTS, v.font)
     case 'goal':
       return (
         isStr(v.title) &&
@@ -79,12 +85,12 @@ function isItem(v: unknown): v is Item {
 }
 
 export interface Backup {
-  board: Board
+  boards: Board[]
   items: Item[]
   images: StoredImage[]
 }
 
-/** Lit et vérifie une sauvegarde en entier, sans toucher au tableau actuel. */
+/** Lit et vérifie une sauvegarde en entier, sans toucher aux tableaux actuels. */
 export async function readBackup(file: File): Promise<Backup> {
   let data: unknown
   try {
@@ -95,15 +101,19 @@ export async function readBackup(file: File): Promise<Backup> {
   if (!isObj(data) || data.format !== FORMAT) throw new Error('Ce fichier n’est pas une sauvegarde de vision board.')
   if (!isNum(data.version) || data.version < 1) throw new Error('Cette sauvegarde est incomplète ou abîmée.')
   if (data.version > VERSION) throw new Error('Cette sauvegarde vient d’une version plus récente de l’application.')
-  const { board, items, images } = data
+  const { items, images } = data
+  // Avant la version 3, une sauvegarde contenait un seul tableau.
+  const boards = data.version < 3 ? [data.board] : data.boards
   if (
-    !isObj(board) || !isStr(board.title) || !isNum(board.createdAt) || !isOptionalKey(board.background, BACKGROUNDS) ||
+    !Array.isArray(boards) || boards.length === 0 || !boards.every(isBoard) ||
     !Array.isArray(items) || !items.every(isItem) ||
     !Array.isArray(images) ||
     !images.every((i) => isObj(i) && isStr(i.id) && isStr(i.data) && i.data.startsWith('data:image/'))
   ) {
     throw new Error('Cette sauvegarde est incomplète ou abîmée.')
   }
+  const boardIds = new Set(boards.map((b) => b.id))
+  if (items.some((i) => !boardIds.has(i.boardId))) throw new Error('Cette sauvegarde est incomplète ou abîmée.')
   const blobs = await Promise.all(
     (images as { id: string; data: string }[]).map(async (i) => ({
       id: i.id,
@@ -114,25 +124,38 @@ export async function readBackup(file: File): Promise<Backup> {
   if (items.some((i) => i.type === 'image' && !known.has(i.imageId))) {
     throw new Error('Il manque des images dans cette sauvegarde.')
   }
-  return {
-    board: boardWithDefaults({
-      id: BOARD_ID,
-      title: board.title,
-      createdAt: board.createdAt,
-      background: board.background as Background | undefined,
-    }),
-    items: items.map((i) => itemWithDefaults({ ...i, boardId: BOARD_ID })),
-    images: blobs,
-  }
+  return { boards: boards.map(boardWithDefaults), items: items.map(itemWithDefaults), images: blobs }
 }
 
-/** Remplace tout le tableau ; en cas d'échec, la transaction laisse l'ancien intact. */
-export async function restoreBackup({ board, items, images }: Backup) {
+/**
+ * Ajoute les tableaux de la sauvegarde sans jamais toucher aux tableaux existants :
+ * tout reçoit de nouveaux identifiants. Renvoie le premier tableau ajouté.
+ */
+export async function importBackup({ boards, items, images }: Backup): Promise<string> {
+  const boardIds = new Map(boards.map((b) => [b.id, crypto.randomUUID() as string]))
+  const imageIds = new Map(images.map((i) => [i.id, crypto.randomUUID() as string]))
   await db.transaction('rw', db.boards, db.items, db.images, async () => {
-    await Promise.all([db.boards.clear(), db.items.clear(), db.images.clear()])
-    await db.boards.put(board)
-    await db.items.bulkPut(items)
-    await db.images.bulkPut(images)
+    let existing = await db.boards.toArray()
+    // Premier lancement : inutile de garder le tableau vide créé d'office.
+    if (existing.length === 1 && existing[0].title === 'Ma vision' && (await db.items.count()) === 0) {
+      await db.boards.clear()
+      existing = []
+    }
+    const titles = new Set(existing.map((b) => b.title))
+    await db.boards.bulkAdd(
+      boards.map((b) => ({
+        ...b,
+        id: boardIds.get(b.id)!,
+        title: titles.has(b.title) ? `${b.title} (importé)` : b.title,
+      })),
+    )
+    await db.items.bulkAdd(
+      items.map((i) => {
+        const copy = { ...i, id: crypto.randomUUID(), boardId: boardIds.get(i.boardId)! }
+        return copy.type === 'image' ? { ...copy, imageId: imageIds.get(copy.imageId)! } : copy
+      }),
+    )
+    await db.images.bulkAdd(images.map((i) => ({ ...i, id: imageIds.get(i.id)! })))
   })
-  clearImageUrls()
+  return boardIds.get(boards[0].id)!
 }

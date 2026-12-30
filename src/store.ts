@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { BOARD_ID, db, removeOrphanImages } from './db'
+import { FIRST_BOARD_ID, db, removeOrphanImages } from './db'
 import { SURFACE, boardWithDefaults, itemWithDefaults, type Board, type Item } from './types'
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
@@ -15,6 +15,7 @@ interface Snapshot {
   items: Item[]
 }
 
+const CURRENT_KEY = 'visionboard:current'
 const HISTORY_LIMIT = 100
 /** Délai pendant lequel des modifications de même nature (frappe, curseur) forment une seule action. */
 const MERGE_MS = 1000
@@ -31,7 +32,10 @@ interface State {
   past: Snapshot[]
   future: Snapshot[]
   loadError: string | null
-  load: () => Promise<void>
+  /** Ouvre un tableau ; sans identifiant, le dernier ouvert. */
+  load: (boardId?: string) => Promise<void>
+  createBoard: () => Promise<void>
+  deleteBoard: (id: string) => Promise<void>
   updateBoard: (patch: Partial<Pick<Board, 'title' | 'background'>>, mergeKey?: string) => void
   add: (item: NewItem, edit?: boolean) => void
   /** Avec `mergeKey`, des appels rapprochés de même clé s'annulent en une seule fois. */
@@ -125,18 +129,39 @@ export const useStore = create<State>()((set, get) => {
     future: [],
     loadError: null,
 
-    async load() {
+    async load(boardId) {
       try {
-        const stored = await db.boards.get(BOARD_ID)
-        const board = boardWithDefaults(stored ?? { id: BOARD_ID, title: 'Ma vision', createdAt: Date.now() })
+        const wanted = boardId ?? localStorage.getItem(CURRENT_KEY)
+        const stored = (wanted && (await db.boards.get(wanted))) || (await db.boards.orderBy('createdAt').first())
+        const board = boardWithDefaults(stored ?? { id: FIRST_BOARD_ID, title: 'Ma vision', createdAt: Date.now() })
         if (!stored) await db.boards.put(board)
         await removeOrphanImages()
-        const items = (await db.items.where('boardId').equals(BOARD_ID).toArray()).map(itemWithDefaults)
+        const items = (await db.items.where('boardId').equals(board.id).toArray()).map(itemWithDefaults)
+        localStorage.setItem(CURRENT_KEY, board.id)
         set({ board, items, past: [], future: [], selectedId: null, editingId: null, loadError: null })
       } catch (error) {
         console.error(error)
         set({ loadError: error instanceof Error ? error.message : String(error) })
       }
+    },
+
+    async createBoard() {
+      const board = boardWithDefaults({
+        id: crypto.randomUUID(),
+        title: 'Nouveau tableau',
+        createdAt: Date.now(),
+        background: get().board?.background,
+      })
+      await db.boards.add(board)
+      await get().load(board.id)
+    },
+
+    async deleteBoard(id) {
+      await db.transaction('rw', db.boards, db.items, async () => {
+        await db.items.where('boardId').equals(id).delete()
+        await db.boards.delete(id)
+      })
+      if (get().board?.id === id) await get().load()
     },
 
     updateBoard(patch, mergeKey) {
@@ -149,10 +174,12 @@ export const useStore = create<State>()((set, get) => {
     },
 
     add(fields, edit = false) {
+      const board = get().board
+      if (!board) return
       const item = keepReachable({
         ...fields,
         id: crypto.randomUUID(),
-        boardId: BOARD_ID,
+        boardId: board.id,
         zIndex: topZ() + 1,
       } as Item)
       insert(item)

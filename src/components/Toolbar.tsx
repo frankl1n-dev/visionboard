@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { exportBackup, readBackup, restoreBackup, type Backup } from '../backup'
+import { exportBackup, importBackup, readBackup } from '../backup'
 import { download } from '../download'
 import { addImages } from '../images'
 import { renderPng } from '../png'
@@ -18,6 +18,7 @@ import {
   type Font,
   type Frame,
 } from '../types'
+import { BoardsDialog } from './BoardsDialog'
 
 function Select<K extends string>(props: {
   label: string
@@ -53,12 +54,11 @@ export function Toolbar({ center, onPresent }: Props) {
   const { updateBoard, add, update, remove, duplicate, restack, edit, select, notify, load, undo, redo } = useStore.getState()
   const imageInput = useRef<HTMLInputElement>(null)
   const backupInput = useRef<HTMLInputElement>(null)
-  const dialog = useRef<HTMLDialogElement>(null)
   const canUndo = useStore((s) => s.past.length > 0)
   const canRedo = useStore((s) => s.future.length > 0)
   const empty = useStore((s) => s.items.length === 0)
   const [rendering, setRendering] = useState(false)
-  const [pending, setPending] = useState<Backup | null>(null)
+  const [boardsOpen, setBoardsOpen] = useState(false)
 
   function addText() {
     const { x, y } = center()
@@ -71,6 +71,11 @@ export function Toolbar({ center, onPresent }: Props) {
       { type: 'goal', title: '', category: 'autre', due: '', progress: 0, steps: [], fastener: 'none', x: x - 150, y: y - 80, width: 300, height: 160, rotation: 0 },
       true,
     )
+  }
+
+  function addQuote() {
+    const { x, y } = center()
+    add({ type: 'quote', custom: '', fontSize: 28, font: 'serif', color: TEXT_COLORS[0].value, x: x - 190, y: y - 50, width: 380, height: 100, rotation: 0 })
   }
 
   async function onExport() {
@@ -100,25 +105,18 @@ export function Toolbar({ center, onPresent }: Props) {
 
   async function onBackupChosen(file: File) {
     try {
-      setPending(await readBackup(file))
-      dialog.current?.showModal()
+      const backup = await readBackup(file)
+      await load(await importBackup(backup))
+      notify({
+        message:
+          backup.boards.length === 1
+            ? 'Sauvegarde importée dans un tableau à part.'
+            : `${backup.boards.length} tableaux importés. Retrouve-les dans « Tableaux ».`,
+      })
     } catch (error) {
-      notify({ message: error instanceof Error ? error.message : 'Import impossible.' })
+      console.warn(error)
+      notify({ message: error instanceof Error && error.name === 'Error' ? error.message : 'L’import a échoué. Tes tableaux sont intacts.' })
     }
-  }
-
-  async function onConfirmImport() {
-    dialog.current?.close()
-    if (!pending) return
-    try {
-      await restoreBackup(pending)
-      await load()
-      notify({ message: 'Sauvegarde importée.' })
-    } catch (error) {
-      console.error(error)
-      notify({ message: 'L’import a échoué. Ton tableau actuel est intact.' })
-    }
-    setPending(null)
   }
 
   return (
@@ -130,12 +128,16 @@ export function Toolbar({ center, onPresent }: Props) {
           value={title}
           onChange={(e) => updateBoard({ title: e.target.value }, 'title')}
         />
+        <button className="btn" onClick={() => setBoardsOpen(true)}>Tableaux</button>
+        <span className="mx-1 h-6 w-px bg-line" />
         <button className="btn" title="Ctrl+Z" disabled={!canUndo} onClick={undo}>Annuler</button>
         <button className="btn" title="Ctrl+Maj+Z" disabled={!canRedo} onClick={redo}>Rétablir</button>
         <span className="mx-1 h-6 w-px bg-line" />
-        <button className="btn btn-primary" onClick={() => imageInput.current?.click()}>Ajouter une image</button>
-        <button className="btn" onClick={addText}>Ajouter un texte</button>
-        <button className="btn" onClick={addGoal}>Ajouter un objectif</button>
+        <span className="text-sm text-muted">Ajouter</span>
+        <button className="btn btn-primary" aria-label="Ajouter une image" onClick={() => imageInput.current?.click()}>Image</button>
+        <button className="btn" aria-label="Ajouter un texte" onClick={addText}>Texte</button>
+        <button className="btn" aria-label="Ajouter un objectif" onClick={addGoal}>Objectif</button>
+        <button className="btn" aria-label="Ajouter une citation du jour" onClick={addQuote}>Citation du jour</button>
         <span className="mx-1 h-6 w-px bg-line" />
         <button className="btn" onClick={onPresent}>Plein écran</button>
         <button className="btn" disabled={empty || rendering} onClick={onExportPng}>
@@ -164,7 +166,7 @@ export function Toolbar({ center, onPresent }: Props) {
             <p className="ml-3 text-muted">Clique sur un élément pour changer son style.</p>
           </>
         )}
-        {selected?.type === 'text' && (
+        {(selected?.type === 'text' || selected?.type === 'quote') && (
           <>
             <Select
               label="Police"
@@ -259,17 +261,7 @@ export function Toolbar({ center, onPresent }: Props) {
         }}
       />
 
-      <dialog ref={dialog} className="m-auto max-w-md rounded-lg p-6 shadow-xl backdrop:bg-ink/40">
-        <h2 className="text-lg font-semibold">Remplacer le tableau actuel ?</h2>
-        <p className="mt-2 text-sm text-muted">
-          La sauvegarde contient {pending?.items.length ?? 0} élément(s). Tout ce qui est sur le tableau actuel sera
-          effacé. Exporte-le d’abord si tu veux le garder.
-        </p>
-        <div className="mt-5 flex justify-end gap-2">
-          <button className="btn" onClick={() => dialog.current?.close()}>Annuler</button>
-          <button className="btn btn-primary" onClick={onConfirmImport}>Remplacer</button>
-        </div>
-      </dialog>
+      {boardsOpen && <BoardsDialog onClose={() => setBoardsOpen(false)} />}
     </header>
   )
 }

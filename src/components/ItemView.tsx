@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { imageUrl } from '../db'
+import { quoteOfDay, useToday } from '../quotes'
 import { useStore } from '../store'
-import { BACKGROUNDS, FONTS, displayColor, type ImageItem, type Item, type TextItem } from '../types'
+import { BACKGROUNDS, FONTS, displayColor, type ImageItem, type Item, type QuoteItem, type TextItem } from '../types'
 import { GoalCard } from './GoalCard'
 
 interface Props {
@@ -27,8 +28,9 @@ export function ItemView({ item, editing, onPress }: Props) {
     >
       {item.type === 'image' && <ImageContent item={item} />}
       {item.type === 'text' && <TextContent item={item} editing={editing} />}
+      {item.type === 'quote' && <QuoteContent item={item} />}
       {item.type === 'goal' && <GoalCard goal={item} />}
-      {item.type !== 'text' && item.fastener !== 'none' && <span className={`fastener-${item.fastener}`} />}
+      {(item.type === 'image' || item.type === 'goal') && item.fastener !== 'none' && <span className={`fastener-${item.fastener}`} />}
     </div>
   )
 }
@@ -70,9 +72,23 @@ function ImageContent({ item }: { item: ImageItem }) {
   return <img src={url} alt={item.alt} draggable={false} className="size-full rounded-sm object-cover shadow-md" />
 }
 
-function TextContent({ item, editing }: { item: TextItem; editing: boolean }) {
+function useTextStyle(item: TextItem | QuoteItem) {
   const dark = useStore((s) => BACKGROUNDS[s.board?.background ?? 'pointille'].dark)
-  const style = { fontSize: item.fontSize, color: displayColor(item.color, dark), lineHeight: 1.25 }
+  return { fontSize: item.fontSize, color: displayColor(item.color, dark), lineHeight: 1.25 }
+}
+
+function QuoteContent({ item }: { item: QuoteItem }) {
+  const { text, author } = quoteOfDay(useToday(), item.custom)
+  return (
+    <figure className={`break-words ${FONTS[item.font].className}`} style={useTextStyle(item)}>
+      <blockquote>{text}</blockquote>
+      {author && <figcaption className="mt-[0.4em] font-sans text-[max(0.5em,13px)]">{author}</figcaption>}
+    </figure>
+  )
+}
+
+function TextContent({ item, editing }: { item: TextItem; editing: boolean }) {
+  const style = useTextStyle(item)
   if (editing) return <TextEditor item={item} style={style} />
   return (
     <p className={`${FONTS[item.font].className} break-words whitespace-pre-wrap ${item.text ? '' : 'opacity-50'}`} style={style}>

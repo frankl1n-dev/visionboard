@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { Canvas } from './components/Canvas'
 import { GoalEditor } from './components/GoalEditor'
+import { QuoteEditor } from './components/QuoteEditor'
 import { Toolbar } from './components/Toolbar'
 import { addImages } from './images'
 import { useStore } from './store'
@@ -16,7 +17,7 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof Element && target.closest('input, textarea, select, dialog') !== null
 
 export default function App() {
-  const ready = useStore((s) => s.board !== null)
+  const boardId = useStore((s) => s.board?.id)
   const empty = useStore((s) => s.items.length === 0)
   const dark = useStore((s) => BACKGROUNDS[s.board?.background ?? 'pointille'].dark)
   const presenting = useStore((s) => s.presenting)
@@ -135,14 +136,15 @@ export default function App() {
       </main>
     )
   }
-  if (!ready) return null
+  if (!boardId) return null
 
   return (
     <div className="flex h-full flex-col">
       {!presenting && <Toolbar center={center} onPresent={onPresent} />}
       <main className="relative flex min-h-0 flex-1">
-        <Canvas scrollRef={scrollRef} />
+        <Canvas key={boardId} scrollRef={scrollRef} />
         {editing?.type === 'goal' && <GoalEditor key={editing.id} goal={editing} />}
+        {editing?.type === 'quote' && <QuoteEditor key={editing.id} quote={editing} />}
         {empty && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center p-6 text-center">
             <p className={`max-w-sm font-serif text-3xl leading-snug ${dark ? 'text-white' : 'text-ink'}`}>

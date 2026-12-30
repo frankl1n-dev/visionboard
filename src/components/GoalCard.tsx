@@ -1,18 +1,15 @@
+import { useToday } from '../quotes'
 import { useStore } from '../store'
 import { CATEGORIES, goalProgress, type GoalItem } from '../types'
 
 const dateFormat = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
 
-function today() {
-  const d = new Date()
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
 export function GoalCard({ goal }: { goal: GoalItem }) {
   const update = useStore((s) => s.update)
+  const today = useToday()
   const category = CATEGORIES[goal.category]
   const progress = goalProgress(goal)
-  const late = goal.due !== '' && goal.due < today() && progress < 100
+  const late = goal.due !== '' && goal.due < today && progress < 100
 
   return (
     <article className="rounded-lg bg-white p-4 shadow-md">

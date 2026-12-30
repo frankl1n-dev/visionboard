@@ -1,13 +1,18 @@
 import Dexie, { type EntityTable } from 'dexie'
 import type { Board, Item, StoredImage } from './types'
 
-export const BOARD_ID = 'principal'
+/** Tableau créé au premier lancement. */
+export const FIRST_BOARD_ID = 'principal'
 
 export const db = new Dexie('visionboard') as Dexie & {
   boards: EntityTable<Board, 'id'>
   items: EntityTable<Item, 'id'>
   images: EntityTable<StoredImage, 'id'>
 }
+
+db.version(2).stores({
+  boards: 'id, createdAt',
+})
 
 db.version(1).stores({
   boards: 'id',
@@ -37,9 +42,4 @@ export function imageUrl(id: string): Promise<string | null> {
     urls.set(id, url)
   }
   return url
-}
-
-export function clearImageUrls() {
-  for (const url of urls.values()) void url.then((u) => u && URL.revokeObjectURL(u))
-  urls.clear()
 }
