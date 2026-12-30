@@ -10,8 +10,10 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@fontsource-variable/caveat": "^6.0.1",
     "@fontsource-variable/figtree": "^6.0.0",
     "@fontsource-variable/newsreader": "^6.0.2",
+    "@fontsource/abril-fatface": "^6.0.0",
     "@tailwindcss/vite": "^4.3.5",
     "dexie": "^4.4.7",
     "react": "^19.3.1",

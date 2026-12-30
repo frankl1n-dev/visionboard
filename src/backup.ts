@@ -1,8 +1,21 @@
 import { BOARD_ID, clearImageUrls, db } from './db'
-import { CATEGORIES, type Board, type Item, type StoredImage } from './types'
+import {
+  BACKGROUNDS,
+  CATEGORIES,
+  FASTENERS,
+  FONTS,
+  FRAMES,
+  boardWithDefaults,
+  itemWithDefaults,
+  type Background,
+  type Board,
+  type Item,
+  type StoredImage,
+} from './types'
 
 const FORMAT = 'visionboard'
-const VERSION = 1
+/** 1 : première version. 2 : fonds, polices, cadres et fixations. */
+const VERSION = 2
 
 function toDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -32,15 +45,23 @@ type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isStr = (v: unknown): v is string => typeof v === 'string'
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
+/** Champ ajouté en version 2 : absent des anciennes sauvegardes, sinon valeur connue. */
+const isOptionalKey = (v: unknown, of: object) => v === undefined || (isStr(v) && Object.hasOwn(of, v))
 
 function isItem(v: unknown): v is Item {
   if (!isObj(v) || !isStr(v.id)) return false
   if (![v.x, v.y, v.width, v.height, v.rotation, v.zIndex].every(isNum)) return false
   switch (v.type) {
     case 'image':
-      return isStr(v.imageId) && isStr(v.alt)
+      return (
+        isStr(v.imageId) &&
+        isStr(v.alt) &&
+        isOptionalKey(v.frame, FRAMES) &&
+        isOptionalKey(v.fastener, FASTENERS) &&
+        (v.caption === undefined || isStr(v.caption))
+      )
     case 'text':
-      return isStr(v.text) && isNum(v.fontSize) && isStr(v.color)
+      return isStr(v.text) && isNum(v.fontSize) && isStr(v.color) && isOptionalKey(v.font, FONTS)
     case 'goal':
       return (
         isStr(v.title) &&
@@ -48,6 +69,7 @@ function isItem(v: unknown): v is Item {
         Object.hasOwn(CATEGORIES, v.category) &&
         isStr(v.due) &&
         isNum(v.progress) &&
+        isOptionalKey(v.fastener, FASTENERS) &&
         Array.isArray(v.steps) &&
         v.steps.every((s) => isObj(s) && isStr(s.id) && isStr(s.label) && typeof s.done === 'boolean')
       )
@@ -71,10 +93,11 @@ export async function readBackup(file: File): Promise<Backup> {
     throw new Error('Ce fichier n’est pas une sauvegarde lisible.')
   }
   if (!isObj(data) || data.format !== FORMAT) throw new Error('Ce fichier n’est pas une sauvegarde de vision board.')
-  if (data.version !== VERSION) throw new Error('Cette sauvegarde vient d’une version plus récente de l’application.')
+  if (!isNum(data.version) || data.version < 1) throw new Error('Cette sauvegarde est incomplète ou abîmée.')
+  if (data.version > VERSION) throw new Error('Cette sauvegarde vient d’une version plus récente de l’application.')
   const { board, items, images } = data
   if (
-    !isObj(board) || !isStr(board.title) || !isNum(board.createdAt) ||
+    !isObj(board) || !isStr(board.title) || !isNum(board.createdAt) || !isOptionalKey(board.background, BACKGROUNDS) ||
     !Array.isArray(items) || !items.every(isItem) ||
     !Array.isArray(images) ||
     !images.every((i) => isObj(i) && isStr(i.id) && isStr(i.data) && i.data.startsWith('data:image/'))
@@ -92,8 +115,13 @@ export async function readBackup(file: File): Promise<Backup> {
     throw new Error('Il manque des images dans cette sauvegarde.')
   }
   return {
-    board: { id: BOARD_ID, title: board.title, createdAt: board.createdAt },
-    items: items.map((i) => ({ ...i, boardId: BOARD_ID })),
+    board: boardWithDefaults({
+      id: BOARD_ID,
+      title: board.title,
+      createdAt: board.createdAt,
+      background: board.background as Background | undefined,
+    }),
+    items: items.map((i) => itemWithDefaults({ ...i, boardId: BOARD_ID })),
     images: blobs,
   }
 }

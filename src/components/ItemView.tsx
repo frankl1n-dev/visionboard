@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { imageUrl } from '../db'
 import { useStore } from '../store'
-import type { ImageItem, Item, TextItem } from '../types'
+import { BACKGROUNDS, FONTS, displayColor, type ImageItem, type Item, type TextItem } from '../types'
 import { GoalCard } from './GoalCard'
 
 interface Props {
@@ -28,6 +28,7 @@ export function ItemView({ item, editing, onPress }: Props) {
       {item.type === 'image' && <ImageContent item={item} />}
       {item.type === 'text' && <TextContent item={item} editing={editing} />}
       {item.type === 'goal' && <GoalCard goal={item} />}
+      {item.type !== 'text' && item.fastener !== 'none' && <span className={`fastener-${item.fastener}`} />}
     </div>
   )
 }
@@ -52,16 +53,29 @@ function ImageContent({ item }: { item: ImageItem }) {
       </div>
     )
   }
-  return url ? (
-    <img src={url} alt={item.alt} draggable={false} className="size-full rounded-sm object-cover shadow-md" />
-  ) : null
+  if (!url) return null
+  if (item.frame === 'polaroid') {
+    // Marges en cqw : elles suivent la largeur pendant le redimensionnement.
+    return (
+      <figure className="@container size-full">
+        <div className="flex size-full flex-col bg-white px-[5cqw] pt-[5cqw] shadow-lg">
+          <img src={url} alt={item.alt} draggable={false} className="min-h-0 w-full flex-1 object-cover" />
+          <figcaption className="h-[20cqw] shrink-0 truncate text-center font-hand text-[10cqw] leading-[19cqw] text-ink">
+            {item.caption}
+          </figcaption>
+        </div>
+      </figure>
+    )
+  }
+  return <img src={url} alt={item.alt} draggable={false} className="size-full rounded-sm object-cover shadow-md" />
 }
 
 function TextContent({ item, editing }: { item: TextItem; editing: boolean }) {
-  const style = { fontSize: item.fontSize, color: item.color, lineHeight: 1.25 }
+  const dark = useStore((s) => BACKGROUNDS[s.board?.background ?? 'pointille'].dark)
+  const style = { fontSize: item.fontSize, color: displayColor(item.color, dark), lineHeight: 1.25 }
   if (editing) return <TextEditor item={item} style={style} />
   return (
-    <p className={`font-serif break-words whitespace-pre-wrap ${item.text ? '' : 'opacity-50'}`} style={style}>
+    <p className={`${FONTS[item.font].className} break-words whitespace-pre-wrap ${item.text ? '' : 'opacity-50'}`} style={style}>
       {item.text || 'Double-clique pour écrire'}
     </p>
   )
@@ -73,10 +87,10 @@ function TextEditor({ item, style }: { item: TextItem; style: React.CSSPropertie
 
   useLayoutEffect(() => {
     const el = ref.current
-    if (!el) return
+    if (!el || CSS.supports('field-sizing', 'content')) return
     el.style.height = 'auto'
     el.style.height = `${el.scrollHeight}px`
-  }, [item.text, item.fontSize, item.width])
+  }, [item.text, item.fontSize, item.font, item.width])
 
   useEffect(() => {
     ref.current?.focus()
@@ -90,7 +104,7 @@ function TextEditor({ item, style }: { item: TextItem; style: React.CSSPropertie
       rows={1}
       value={item.text}
       placeholder="Écris ici"
-      className="block w-full resize-none overflow-hidden font-serif outline-none"
+      className={`block w-full resize-none overflow-hidden outline-none [field-sizing:content] ${FONTS[item.font].className}`}
       style={style}
       onChange={(e) => update(item.id, { text: e.target.value })}
       onKeyDown={(e) => e.key === 'Escape' && edit(null)}

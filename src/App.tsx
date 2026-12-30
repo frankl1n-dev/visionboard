@@ -4,7 +4,7 @@ import { GoalEditor } from './components/GoalEditor'
 import { Toolbar } from './components/Toolbar'
 import { addImages } from './images'
 import { useStore } from './store'
-import { TEXT_COLORS } from './types'
+import { BACKGROUNDS, TEXT_COLORS } from './types'
 
 const isTyping = (target: EventTarget | null) =>
   target instanceof Element && target.closest('input, textarea, select, dialog') !== null
@@ -12,6 +12,8 @@ const isTyping = (target: EventTarget | null) =>
 export default function App() {
   const ready = useStore((s) => s.board !== null)
   const empty = useStore((s) => s.items.length === 0)
+  const dark = useStore((s) => BACKGROUNDS[s.board?.background ?? 'pointille'].dark)
+  const presenting = useStore((s) => s.presenting)
   const loadError = useStore((s) => s.loadError)
   const notice = useStore((s) => s.notice)
   const editing = useStore((s) => s.items.find((i) => i.id === s.editingId))
@@ -33,6 +35,25 @@ export default function App() {
   }, [])
 
   useEffect(() => {
+    const onChange = () => {
+      if (!document.fullscreenElement) useStore.getState().present(false)
+    }
+    document.addEventListener('fullscreenchange', onChange)
+    return () => document.removeEventListener('fullscreenchange', onChange)
+  }, [])
+
+  async function onPresent() {
+    const { present, notify } = useStore.getState()
+    present(true)
+    try {
+      await document.documentElement.requestFullscreen()
+    } catch {
+      // Plein écran refusé : la présentation occupe la fenêtre.
+      notify({ message: 'Appuie sur Échap pour revenir à l’édition.' })
+    }
+  }
+
+  useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => useStore.getState().notify(null), 8000)
     return () => clearTimeout(timer)
@@ -40,6 +61,12 @@ export default function App() {
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      if (useStore.getState().presenting) {
+        if (e.key !== 'Escape') return
+        useStore.getState().present(false)
+        if (document.fullscreenElement) void document.exitFullscreen()
+        return
+      }
       const { selectedId, items, remove, duplicate, select, update } = useStore.getState()
       const item = items.find((i) => i.id === selectedId)
       if (!item || isTyping(e.target)) return
@@ -59,14 +86,14 @@ export default function App() {
     }
 
     function onPaste(e: ClipboardEvent) {
-      if (isTyping(e.target) || !e.clipboardData) return
+      if (useStore.getState().presenting || isTyping(e.target) || !e.clipboardData) return
       const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
       const text = e.clipboardData.getData('text/plain').trim()
       const { x, y } = center()
       if (files.length > 0) void addImages(files, { x, y })
       else if (text) {
         useStore.getState().add({
-          type: 'text', text, fontSize: 32, color: TEXT_COLORS[0],
+          type: 'text', text, fontSize: 32, font: 'serif', color: TEXT_COLORS[0].value,
           x: x - 160, y: y - 20, width: 320, height: 40, rotation: 0,
         })
       }
@@ -96,13 +123,13 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col">
-      <Toolbar center={center} />
+      {!presenting && <Toolbar center={center} onPresent={onPresent} />}
       <main className="relative flex min-h-0 flex-1">
         <Canvas scrollRef={scrollRef} />
         {editing?.type === 'goal' && <GoalEditor key={editing.id} goal={editing} />}
         {empty && (
           <div className="pointer-events-none absolute inset-0 grid place-items-center p-6 text-center">
-            <p className="max-w-sm font-serif text-3xl leading-snug text-muted">
+            <p className={`max-w-sm font-serif text-3xl leading-snug ${dark ? 'text-white' : 'text-ink'}`}>
               Dépose ici une première image de ce que tu veux vivre.
             </p>
           </div>
@@ -111,7 +138,7 @@ export default function App() {
       {notice && (
         <div
           role="status"
-          className="fixed bottom-6 left-1/2 z-10 flex max-w-lg -translate-x-1/2 items-center gap-4 rounded-md bg-ink px-4 py-3 text-sm text-white shadow-lg"
+          className="fixed bottom-6 left-1/2 z-10 flex max-w-lg -translate-x-1/2 items-center gap-4 rounded-md bg-ink px-4 py-3 text-sm text-white shadow-lg ring-1 ring-white/30"
         >
           <span>{notice.message}</span>
           {notice.undo && (

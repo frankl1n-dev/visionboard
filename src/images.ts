@@ -40,6 +40,9 @@ export async function addImages(files: File[], center: { x: number; y: number })
         width,
         height,
         rotation: 0,
+        frame: 'none',
+        caption: '',
+        fastener: 'none',
       })
     } catch (error) {
       console.error(error)

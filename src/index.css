@@ -2,6 +2,8 @@
 
 @theme {
   --font-sans: 'Figtree Variable', system-ui, sans-serif;
+  --font-hand: 'Caveat Variable', cursive;
+  --font-display: 'Abril Fatface', Georgia, serif;
   --font-serif: 'Newsreader Variable', Georgia, serif;
   --color-paper: #f3f5f4;
   --color-ink: #1d2a28;
@@ -30,10 +32,61 @@ button:not(:disabled) {
   outline-offset: 2px;
 }
 
-.surface {
-  background-color: var(--color-paper);
-  background-image: radial-gradient(#cdd6d3 1px, transparent 1px);
-  background-size: 24px 24px;
+.bg-board-pointille {
+  background: radial-gradient(#cdd6d3 1px, transparent 1px) 0 0 / 24px 24px var(--color-paper);
+}
+
+.bg-board-uni {
+  background: #fff;
+}
+
+.bg-board-liege {
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='320' height='320'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.35' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .36 0 0 0 0 .2 0 0 0 0 .07 0 0 0 5 -2.7'/%3E%3C/filter%3E%3Crect width='320' height='320' filter='url(%23n)' opacity='.45'/%3E%3C/svg%3E")
+    #d0a26b;
+}
+
+.bg-board-lin {
+  background:
+    repeating-linear-gradient(0deg, #7d8a7a1f 0 1px, transparent 1px 3px),
+    repeating-linear-gradient(90deg, #7d8a7a1f 0 1px, transparent 1px 4px),
+    #dfe3d8;
+}
+
+.bg-board-ciel {
+  background: linear-gradient(#b9d8ea, #e6eff0 65%, #f7e3cf);
+}
+
+.bg-board-nuit {
+  background: radial-gradient(#33464f 1px, transparent 1px) 0 0 / 24px 24px #14212a;
+}
+
+/* Punaise et ruban adhésif, posés sur le bord haut de l'élément. */
+.fastener-pin,
+.fastener-tape {
+  position: absolute;
+  left: 50%;
+  pointer-events: none;
+}
+
+.fastener-pin {
+  top: -7px;
+  width: 20px;
+  height: 20px;
+  margin-left: -10px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ff9d8f, #d23b2f 45%, #96231b);
+  box-shadow: 2px 5px 4px #0005;
+}
+
+.fastener-tape {
+  top: -13px;
+  width: 96px;
+  height: 27px;
+  margin-left: -48px;
+  rotate: -3deg;
+  background: #f3e6b0c7;
+  box-shadow: 0 1px 2px #0003;
 }
 
 .surface .moveable-control-box {

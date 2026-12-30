@@ -2,12 +2,52 @@ import { useRef, useState } from 'react'
 import { exportBackup, readBackup, restoreBackup, type Backup } from '../backup'
 import { addImages } from '../images'
 import { useStore } from '../store'
-import { TEXT_COLORS } from '../types'
+import {
+  BACKGROUNDS,
+  FASTENERS,
+  FONTS,
+  FRAMES,
+  TEXT_COLORS,
+  displayColor,
+  reframe,
+  type Background,
+  type Fastener,
+  type Font,
+  type Frame,
+} from '../types'
 
-export function Toolbar({ center }: { center: () => { x: number; y: number } }) {
+function Select<K extends string>(props: {
+  label: string
+  value: K
+  options: Record<K, string>
+  onChange: (value: K) => void
+}) {
+  return (
+    <label className="flex items-center gap-2">
+      {props.label}
+      <select className="field w-auto" value={props.value} onChange={(e) => props.onChange(e.target.value as K)}>
+        {Object.entries<string>(props.options).map(([key, label]) => (
+          <option key={key} value={key}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </label>
+  )
+}
+
+const FONT_LABELS = Object.fromEntries(Object.entries(FONTS).map(([key, { label }]) => [key, label])) as Record<Font, string>
+
+interface Props {
+  center: () => { x: number; y: number }
+  onPresent: () => void
+}
+
+export function Toolbar({ center, onPresent }: Props) {
   const title = useStore((s) => s.board?.title ?? '')
+  const background = useStore((s) => s.board?.background ?? 'pointille')
   const selected = useStore((s) => s.items.find((i) => i.id === s.selectedId))
-  const { rename, add, update, remove, duplicate, restack, edit, notify, load } = useStore.getState()
+  const { updateBoard, add, update, remove, duplicate, restack, edit, notify, load } = useStore.getState()
   const imageInput = useRef<HTMLInputElement>(null)
   const backupInput = useRef<HTMLInputElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
@@ -15,13 +55,13 @@ export function Toolbar({ center }: { center: () => { x: number; y: number } }) 
 
   function addText() {
     const { x, y } = center()
-    add({ type: 'text', text: '', fontSize: 32, color: TEXT_COLORS[0], x: x - 160, y: y - 20, width: 320, height: 40, rotation: 0 }, true)
+    add({ type: 'text', text: '', fontSize: 32, font: 'serif', color: TEXT_COLORS[0].value, x: x - 160, y: y - 20, width: 320, height: 40, rotation: 0 }, true)
   }
 
   function addGoal() {
     const { x, y } = center()
     add(
-      { type: 'goal', title: '', category: 'autre', due: '', progress: 0, steps: [], x: x - 150, y: y - 80, width: 300, height: 160, rotation: 0 },
+      { type: 'goal', title: '', category: 'autre', due: '', progress: 0, steps: [], fastener: 'none', x: x - 150, y: y - 80, width: 300, height: 160, rotation: 0 },
       true,
     )
   }
@@ -70,22 +110,44 @@ export function Toolbar({ center }: { center: () => { x: number; y: number } }) 
           aria-label="Titre du tableau"
           className="min-w-32 flex-1 rounded-md px-2 py-1 text-lg font-semibold hover:bg-paper"
           value={title}
-          onChange={(e) => rename(e.target.value)}
+          onChange={(e) => updateBoard({ title: e.target.value })}
         />
         <button className="btn btn-primary" onClick={() => imageInput.current?.click()}>Ajouter une image</button>
         <button className="btn" onClick={addText}>Ajouter un texte</button>
         <button className="btn" onClick={addGoal}>Ajouter un objectif</button>
         <span className="mx-1 h-6 w-px bg-line" />
+        <button className="btn" onClick={onPresent}>Plein écran</button>
         <button className="btn" onClick={onExport}>Exporter</button>
         <button className="btn" onClick={() => backupInput.current?.click()}>Importer</button>
       </div>
 
       <div className="flex min-h-12 flex-wrap items-center gap-2 border-t border-line px-4 py-1.5 text-sm">
         {!selected && (
-          <p className="text-muted">Glisse ou colle des images sur le tableau. Clique sur un élément pour le modifier.</p>
+          <>
+            <span id="fond">Fond</span>
+            <div role="group" aria-labelledby="fond" className="flex gap-2">
+              {Object.entries(BACKGROUNDS).map(([key, { label, className }]) => (
+                <button
+                  key={key}
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={background === key}
+                  className={`h-7 w-10 rounded-md ring-1 ring-muted/50 aria-pressed:ring-2 aria-pressed:ring-accent aria-pressed:ring-offset-2 ${className}`}
+                  onClick={() => updateBoard({ background: key as Background })}
+                />
+              ))}
+            </div>
+            <p className="ml-3 text-muted">Clique sur un élément pour changer son style.</p>
+          </>
         )}
         {selected?.type === 'text' && (
           <>
+            <Select
+              label="Police"
+              value={selected.font}
+              options={FONT_LABELS}
+              onChange={(font) => update(selected.id, { font })}
+            />
             <label className="flex items-center gap-2">
               Taille
               <input
@@ -97,17 +159,45 @@ export function Toolbar({ center }: { center: () => { x: number; y: number } }) 
                 onChange={(e) => update(selected.id, { fontSize: Number(e.target.value) })}
               />
             </label>
-            {TEXT_COLORS.map((color, index) => (
+            {TEXT_COLORS.map(({ value, label }) => (
               <button
-                key={color}
-                aria-label={`Couleur ${index + 1}`}
-                aria-pressed={selected.color === color}
+                key={value}
+                title={label}
+                aria-label={label}
+                aria-pressed={selected.color === value}
                 className="size-6 rounded-full border-2 border-white ring-1 ring-line aria-pressed:ring-2 aria-pressed:ring-ink"
-                style={{ background: color }}
-                onClick={() => update(selected.id, { color })}
+                style={{ background: displayColor(value, BACKGROUNDS[background].dark) }}
+                onClick={() => update(selected.id, { color: value })}
               />
             ))}
           </>
+        )}
+        {selected?.type === 'image' && (
+          <>
+            <Select<Frame>
+              label="Cadre"
+              value={selected.frame}
+              options={FRAMES}
+              onChange={(frame) => update(selected.id, reframe(selected, frame))}
+            />
+            {selected.frame === 'polaroid' && (
+              <input
+                aria-label="Légende"
+                placeholder="Légende"
+                className="field w-44"
+                value={selected.caption}
+                onChange={(e) => update(selected.id, { caption: e.target.value })}
+              />
+            )}
+          </>
+        )}
+        {(selected?.type === 'image' || selected?.type === 'goal') && (
+          <Select<Fastener>
+            label="Fixation"
+            value={selected.fastener}
+            options={FASTENERS}
+            onChange={(fastener) => update(selected.id, { fastener })}
+          />
         )}
         {selected && (
           <>

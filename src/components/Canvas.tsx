@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import Moveable from 'react-moveable'
 import { addImages } from '../images'
 import { useStore } from '../store'
-import { SURFACE, type Geometry } from '../types'
+import { BACKGROUNDS, SURFACE, type Geometry } from '../types'
 import { ItemView } from './ItemView'
 
 const INTERACTIVE = 'input, textarea, button, label'
@@ -18,14 +18,44 @@ function readGeometry(el: HTMLElement | SVGElement): Partial<Geometry> {
   }
 }
 
+/** Cadre tous les éléments dans la fenêtre, rotation comprise. */
+function fitToContent(surface: HTMLElement, viewport: HTMLElement): string {
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity]
+  for (const el of surface.querySelectorAll<HTMLElement>('[data-item]')) {
+    const { x = 0, y = 0, rotation = 0 } = readGeometry(el)
+    const [w, h] = [el.offsetWidth, el.offsetHeight]
+    const angle = (rotation * Math.PI) / 180
+    const halfW = (Math.abs(w * Math.cos(angle)) + Math.abs(h * Math.sin(angle))) / 2
+    const halfH = (Math.abs(w * Math.sin(angle)) + Math.abs(h * Math.cos(angle))) / 2
+    left = Math.min(left, x + w / 2 - halfW)
+    right = Math.max(right, x + w / 2 + halfW)
+    top = Math.min(top, y + h / 2 - halfH)
+    bottom = Math.max(bottom, y + h / 2 + halfH)
+  }
+  if (left === Infinity) return 'none'
+  const margin = 48
+  const scale = Math.min(
+    2,
+    (viewport.clientWidth - margin * 2) / (right - left),
+    (viewport.clientHeight - margin * 2) / (bottom - top),
+  )
+  const dx = viewport.clientWidth / 2 - ((left + right) / 2) * scale
+  const dy = viewport.clientHeight / 2 - ((top + bottom) / 2) * scale
+  return `translate(${dx}px, ${dy}px) scale(${scale})`
+}
+
 export function Canvas({ scrollRef }: { scrollRef: React.RefObject<HTMLDivElement | null> }) {
   const items = useStore((s) => s.items)
   const selectedId = useStore((s) => s.selectedId)
   const editingId = useStore((s) => s.editingId)
+  const presenting = useStore((s) => s.presenting)
+  const background = useStore((s) => BACKGROUNDS[s.board?.background ?? 'pointille'].className)
   const { select, update } = useStore.getState()
   const surfaceRef = useRef<HTMLDivElement>(null)
   const moveableRef = useRef<Moveable>(null)
   const [target, setTarget] = useState<HTMLElement | null>(null)
+  const [fit, setFit] = useState('none')
+  const savedScroll = useRef<{ left: number; top: number } | null>(null)
   const [dropping, setDropping] = useState(false)
   const selected = items.find((i) => i.id === selectedId)
   const editingText = selected?.type === 'text' && editingId === selected.id
@@ -37,6 +67,24 @@ export function Canvas({ scrollRef }: { scrollRef: React.RefObject<HTMLDivElemen
   useEffect(() => {
     moveableRef.current?.updateRect()
   }, [selected])
+
+  useLayoutEffect(() => {
+    const viewport = scrollRef.current
+    const surface = surfaceRef.current
+    if (!viewport || !surface) return
+    if (!presenting) {
+      if (savedScroll.current) viewport.scrollTo(savedScroll.current)
+      savedScroll.current = null
+      return
+    }
+    savedScroll.current ??= { left: viewport.scrollLeft, top: viewport.scrollTop }
+    viewport.scrollTo(0, 0)
+    const refit = () => setFit(fitToContent(surface, viewport))
+    refit()
+    const observer = new ResizeObserver(refit)
+    observer.observe(viewport)
+    return () => observer.disconnect()
+  }, [presenting, scrollRef])
 
   const onPress = useCallback((id: string, event: React.MouseEvent) => {
     event.stopPropagation()
@@ -57,6 +105,7 @@ export function Canvas({ scrollRef }: { scrollRef: React.RefObject<HTMLDivElemen
   function onDrop(e: React.DragEvent) {
     e.preventDefault()
     setDropping(false)
+    if (presenting) return
     const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'))
     if (files.length === 0) {
       useStore.getState().notify({ message: 'Dépose un fichier image enregistré sur ton ordinateur.' })
@@ -69,10 +118,10 @@ export function Canvas({ scrollRef }: { scrollRef: React.RefObject<HTMLDivElemen
   return (
     <div
       ref={scrollRef}
-      className="relative min-w-0 flex-1 overflow-auto"
+      className={`relative min-w-0 flex-1 ${background} ${presenting ? 'overflow-hidden' : 'overflow-auto'}`}
       onDragOver={(e) => {
         e.preventDefault()
-        setDropping(true)
+        setDropping(!presenting)
       }}
       onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setDropping(false)}
       onDrop={onDrop}
@@ -80,8 +129,9 @@ export function Canvas({ scrollRef }: { scrollRef: React.RefObject<HTMLDivElemen
       <div
         ref={surfaceRef}
         data-surface
-        className={`surface relative isolate overflow-hidden ${dropping ? 'outline-4 -outline-offset-4 outline-accent' : ''}`}
-        style={SURFACE}
+        inert={presenting}
+        className={`surface relative isolate ${presenting ? 'origin-top-left' : `overflow-hidden ${background}`} ${dropping ? 'outline-4 -outline-offset-4 outline-accent' : ''}`}
+        style={{ ...SURFACE, transform: presenting ? fit : undefined }}
         onMouseDown={(e) => e.target === e.currentTarget && select(null)}
       >
         {items.map((item) => (

@@ -11,5 +11,7 @@ Les données restent dans IndexedDB, dans le navigateur utilisé, et sont liées
 `localhost:5180`. Changer de navigateur ou de port affiche un tableau vide, et effacer les
 données du site efface le tableau : utiliser **Exporter** régulièrement.
 
+**Plein écran** affiche le tableau sans aucun bouton, cadré sur son contenu ; `Échap` pour revenir.
+
 Raccourcis : flèches (déplacer, `Maj` pour aller plus vite), `Ctrl+D` (dupliquer),
 `Suppr` (supprimer), `Échap` (désélectionner), `Ctrl+V` (coller une image ou un texte).

@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { BOARD_ID, db, removeOrphanImages } from './db'
-import { SURFACE, type Board, type Item } from './types'
+import { SURFACE, boardWithDefaults, itemWithDefaults, type Board, type Item } from './types'
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
 export type NewItem = DistributiveOmit<Item, 'id' | 'boardId' | 'zIndex'>
@@ -17,9 +17,11 @@ interface State {
   /** Élément en cours d'édition (texte sur place, objectif dans le panneau). */
   editingId: string | null
   notice: Notice | null
+  /** Plein écran sans aucun bouton. */
+  presenting: boolean
   loadError: string | null
   load: () => Promise<void>
-  rename: (title: string) => void
+  updateBoard: (patch: Partial<Pick<Board, 'title' | 'background'>>) => void
   add: (item: NewItem, edit?: boolean) => void
   update: (id: string, patch: Partial<Item>) => void
   remove: (id: string) => void
@@ -28,6 +30,7 @@ interface State {
   select: (id: string | null) => void
   edit: (id: string | null) => void
   notify: (notice: Notice | null) => void
+  present: (on: boolean) => void
 }
 
 const clamp = (n: number, min: number, max: number) => Math.min(Math.max(n, min), max)
@@ -63,17 +66,16 @@ export const useStore = create<State>()((set, get) => {
     selectedId: null,
     editingId: null,
     notice: null,
+    presenting: false,
     loadError: null,
 
     async load() {
       try {
-        let board = await db.boards.get(BOARD_ID)
-        if (!board) {
-          board = { id: BOARD_ID, title: 'Ma vision', createdAt: Date.now() }
-          await db.boards.put(board)
-        }
+        const stored = await db.boards.get(BOARD_ID)
+        const board = boardWithDefaults(stored ?? { id: BOARD_ID, title: 'Ma vision', createdAt: Date.now() })
+        if (!stored) await db.boards.put(board)
         await removeOrphanImages()
-        const items = await db.items.where('boardId').equals(BOARD_ID).toArray()
+        const items = (await db.items.where('boardId').equals(BOARD_ID).toArray()).map(itemWithDefaults)
         set({ board, items, selectedId: null, editingId: null, loadError: null })
       } catch (error) {
         console.error(error)
@@ -81,10 +83,10 @@ export const useStore = create<State>()((set, get) => {
       }
     },
 
-    rename(title) {
+    updateBoard(patch) {
       const board = get().board
       if (!board) return
-      const next = { ...board, title }
+      const next = { ...board, ...patch }
       set({ board: next })
       persist(db.boards.put(next))
     },
@@ -140,5 +142,6 @@ export const useStore = create<State>()((set, get) => {
     select: (id) => set((s) => ({ selectedId: id, editingId: s.editingId === id ? id : null })),
     edit: (id) => set((s) => ({ editingId: id, selectedId: id ?? s.selectedId })),
     notify: (notice) => set({ notice }),
+    present: (on) => set({ presenting: on, selectedId: null, editingId: null, notice: null }),
   }
 })
