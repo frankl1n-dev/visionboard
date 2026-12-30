@@ -1,6 +1,9 @@
 import { useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { exportBackup, readBackup, restoreBackup, type Backup } from '../backup'
+import { download } from '../download'
 import { addImages } from '../images'
+import { renderPng } from '../png'
 import { useStore } from '../store'
 import {
   BACKGROUNDS,
@@ -47,10 +50,14 @@ export function Toolbar({ center, onPresent }: Props) {
   const title = useStore((s) => s.board?.title ?? '')
   const background = useStore((s) => s.board?.background ?? 'pointille')
   const selected = useStore((s) => s.items.find((i) => i.id === s.selectedId))
-  const { updateBoard, add, update, remove, duplicate, restack, edit, notify, load } = useStore.getState()
+  const { updateBoard, add, update, remove, duplicate, restack, edit, select, notify, load, undo, redo } = useStore.getState()
   const imageInput = useRef<HTMLInputElement>(null)
   const backupInput = useRef<HTMLInputElement>(null)
   const dialog = useRef<HTMLDialogElement>(null)
+  const canUndo = useStore((s) => s.past.length > 0)
+  const canRedo = useStore((s) => s.future.length > 0)
+  const empty = useStore((s) => s.items.length === 0)
+  const [rendering, setRendering] = useState(false)
   const [pending, setPending] = useState<Backup | null>(null)
 
   function addText() {
@@ -68,16 +75,27 @@ export function Toolbar({ center, onPresent }: Props) {
 
   async function onExport() {
     try {
-      const url = URL.createObjectURL(await exportBackup())
-      const link = document.createElement('a')
-      link.href = url
-      link.download = `visionboard-${new Date().toISOString().slice(0, 10)}.json`
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      download(await exportBackup(), 'json')
     } catch (error) {
       console.error(error)
       notify({ message: 'La sauvegarde n’a pas pu être créée.' })
     }
+  }
+
+  async function onExportPng() {
+    // Referme l'édition en cours pour que la copie montre le texte final.
+    flushSync(() => {
+      select(null)
+      edit(null)
+      setRendering(true)
+    })
+    try {
+      download(await renderPng(BACKGROUNDS[background].className), 'png')
+    } catch (error) {
+      console.error(error)
+      notify({ message: 'L’image n’a pas pu être créée.' })
+    }
+    setRendering(false)
   }
 
   async function onBackupChosen(file: File) {
@@ -110,13 +128,19 @@ export function Toolbar({ center, onPresent }: Props) {
           aria-label="Titre du tableau"
           className="min-w-32 flex-1 rounded-md px-2 py-1 text-lg font-semibold hover:bg-paper"
           value={title}
-          onChange={(e) => updateBoard({ title: e.target.value })}
+          onChange={(e) => updateBoard({ title: e.target.value }, 'title')}
         />
+        <button className="btn" title="Ctrl+Z" disabled={!canUndo} onClick={undo}>Annuler</button>
+        <button className="btn" title="Ctrl+Maj+Z" disabled={!canRedo} onClick={redo}>Rétablir</button>
+        <span className="mx-1 h-6 w-px bg-line" />
         <button className="btn btn-primary" onClick={() => imageInput.current?.click()}>Ajouter une image</button>
         <button className="btn" onClick={addText}>Ajouter un texte</button>
         <button className="btn" onClick={addGoal}>Ajouter un objectif</button>
         <span className="mx-1 h-6 w-px bg-line" />
         <button className="btn" onClick={onPresent}>Plein écran</button>
+        <button className="btn" disabled={empty || rendering} onClick={onExportPng}>
+          {rendering ? 'Création…' : 'Image PNG'}
+        </button>
         <button className="btn" onClick={onExport}>Exporter</button>
         <button className="btn" onClick={() => backupInput.current?.click()}>Importer</button>
       </div>
@@ -156,7 +180,7 @@ export function Toolbar({ center, onPresent }: Props) {
                 max={120}
                 className="accent-accent"
                 value={selected.fontSize}
-                onChange={(e) => update(selected.id, { fontSize: Number(e.target.value) })}
+                onChange={(e) => update(selected.id, { fontSize: Number(e.target.value) }, 'fontSize')}
               />
             </label>
             {TEXT_COLORS.map(({ value, label }) => (
@@ -186,7 +210,7 @@ export function Toolbar({ center, onPresent }: Props) {
                 placeholder="Légende"
                 className="field w-44"
                 value={selected.caption}
-                onChange={(e) => update(selected.id, { caption: e.target.value })}
+                onChange={(e) => update(selected.id, { caption: e.target.value }, 'caption')}
               />
             )}
           </>

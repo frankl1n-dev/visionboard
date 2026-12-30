@@ -106,7 +106,7 @@ function TextEditor({ item, style }: { item: TextItem; style: React.CSSPropertie
       placeholder="Écris ici"
       className={`block w-full resize-none overflow-hidden outline-none [field-sizing:content] ${FONTS[item.font].className}`}
       style={style}
-      onChange={(e) => update(item.id, { text: e.target.value })}
+      onChange={(e) => update(item.id, { text: e.target.value }, 'text')}
       onKeyDown={(e) => e.key === 'Escape' && edit(null)}
     />
   )

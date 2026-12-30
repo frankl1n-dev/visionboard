@@ -5,7 +5,7 @@ import { CATEGORIES, type Category, type GoalItem } from '../types'
 export function GoalEditor({ goal }: { goal: GoalItem }) {
   const { update, edit } = useStore.getState()
   const [newStep, setNewStep] = useState('')
-  const save = (patch: Partial<GoalItem>) => update(goal.id, patch)
+  const save = (patch: Partial<GoalItem>, mergeKey?: string) => update(goal.id, patch, mergeKey)
 
   function addStep(e: React.FormEvent) {
     e.preventDefault()
@@ -29,7 +29,7 @@ export function GoalEditor({ goal }: { goal: GoalItem }) {
           className="field font-normal"
           placeholder="Courir un semi-marathon"
           value={goal.title}
-          onChange={(e) => save({ title: e.target.value })}
+          onChange={(e) => save({ title: e.target.value }, 'title')}
         />
       </label>
       <label className="block space-y-1 text-sm font-medium">
@@ -48,7 +48,7 @@ export function GoalEditor({ goal }: { goal: GoalItem }) {
       </label>
       <label className="block space-y-1 text-sm font-medium">
         <span>Échéance</span>
-        <input type="date" className="field font-normal" value={goal.due} onChange={(e) => save({ due: e.target.value })} />
+        <input type="date" className="field font-normal" value={goal.due} onChange={(e) => save({ due: e.target.value }, 'due')} />
       </label>
 
       <div className="space-y-2 text-sm">
@@ -60,7 +60,10 @@ export function GoalEditor({ goal }: { goal: GoalItem }) {
               aria-label={`Étape ${index + 1}`}
               value={step.label}
               onChange={(e) =>
-                save({ steps: goal.steps.map((s) => (s.id === step.id ? { ...s, label: e.target.value } : s)) })
+                save(
+                  { steps: goal.steps.map((s) => (s.id === step.id ? { ...s, label: e.target.value } : s)) },
+                  `step-${step.id}`,
+                )
               }
             />
             <button
@@ -94,7 +97,7 @@ export function GoalEditor({ goal }: { goal: GoalItem }) {
             step={5}
             className="w-full accent-accent"
             value={goal.progress}
-            onChange={(e) => save({ progress: Number(e.target.value) })}
+            onChange={(e) => save({ progress: Number(e.target.value) }, 'progress')}
           />
         </label>
       )}

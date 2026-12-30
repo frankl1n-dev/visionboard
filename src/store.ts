@@ -10,6 +10,15 @@ interface Notice {
   undo?: () => void
 }
 
+interface Snapshot {
+  board: Board
+  items: Item[]
+}
+
+const HISTORY_LIMIT = 100
+/** Délai pendant lequel des modifications de même nature (frappe, curseur) forment une seule action. */
+const MERGE_MS = 1000
+
 interface State {
   board: Board | null
   items: Item[]
@@ -19,11 +28,14 @@ interface State {
   notice: Notice | null
   /** Plein écran sans aucun bouton. */
   presenting: boolean
+  past: Snapshot[]
+  future: Snapshot[]
   loadError: string | null
   load: () => Promise<void>
-  updateBoard: (patch: Partial<Pick<Board, 'title' | 'background'>>) => void
+  updateBoard: (patch: Partial<Pick<Board, 'title' | 'background'>>, mergeKey?: string) => void
   add: (item: NewItem, edit?: boolean) => void
-  update: (id: string, patch: Partial<Item>) => void
+  /** Avec `mergeKey`, des appels rapprochés de même clé s'annulent en une seule fois. */
+  update: (id: string, patch: Partial<Item>, mergeKey?: string) => void
   remove: (id: string) => void
   duplicate: (id: string) => void
   restack: (id: string, to: 'front' | 'back') => void
@@ -31,6 +43,8 @@ interface State {
   edit: (id: string | null) => void
   notify: (notice: Notice | null) => void
   present: (on: boolean) => void
+  undo: () => void
+  redo: () => void
 }
 
 const clamp = (n: number, min: number, max: number) => Math.min(Math.max(n, min), max)
@@ -53,9 +67,49 @@ export const useStore = create<State>()((set, get) => {
     })
   }
 
+  let lastMerge = { key: '', time: 0 }
+
+  /** À appeler juste avant chaque modification. */
+  function record(mergeKey = '') {
+    const { board, items, past, notice } = get()
+    if (!board) return
+    const merged = mergeKey !== '' && mergeKey === lastMerge.key && Date.now() - lastMerge.time < MERGE_MS
+    lastMerge = { key: mergeKey, time: Date.now() }
+    set({
+      past: merged ? past : [...past, { board, items }].slice(-HISTORY_LIMIT),
+      future: [],
+      // Le bouton « Annuler la suppression » viserait désormais une autre action.
+      notice: notice?.undo ? null : notice,
+    })
+  }
+
+  function restore(target: Snapshot, stacks: Pick<State, 'past' | 'future'>) {
+    const { items, selectedId, notice } = get()
+    const current = new Map(items.map((i) => [i.id, i]))
+    const kept = new Set(target.items.map((i) => i.id))
+    const changed = target.items.filter((i) => current.get(i.id) !== i)
+    const removed = items.filter((i) => !kept.has(i.id)).map((i) => i.id)
+    lastMerge = { key: '', time: 0 }
+    set({
+      ...target,
+      ...stacks,
+      selectedId: changed.length === 1 ? changed[0].id : selectedId && kept.has(selectedId) ? selectedId : null,
+      editingId: null,
+      notice: notice?.undo ? null : notice,
+    })
+    persist(
+      db.transaction('rw', db.boards, db.items, async () => {
+        await db.boards.put(target.board)
+        await db.items.bulkPut(changed)
+        await db.items.bulkDelete(removed)
+      }),
+    )
+  }
+
   const topZ = () => Math.max(0, ...get().items.map((i) => i.zIndex))
 
   function insert(item: Item) {
+    record()
     set((s) => ({ items: [...s.items, item] }))
     persist(db.items.put(item))
   }
@@ -67,6 +121,8 @@ export const useStore = create<State>()((set, get) => {
     editingId: null,
     notice: null,
     presenting: false,
+    past: [],
+    future: [],
     loadError: null,
 
     async load() {
@@ -76,16 +132,17 @@ export const useStore = create<State>()((set, get) => {
         if (!stored) await db.boards.put(board)
         await removeOrphanImages()
         const items = (await db.items.where('boardId').equals(BOARD_ID).toArray()).map(itemWithDefaults)
-        set({ board, items, selectedId: null, editingId: null, loadError: null })
+        set({ board, items, past: [], future: [], selectedId: null, editingId: null, loadError: null })
       } catch (error) {
         console.error(error)
         set({ loadError: error instanceof Error ? error.message : String(error) })
       }
     },
 
-    updateBoard(patch) {
+    updateBoard(patch, mergeKey) {
       const board = get().board
       if (!board) return
+      record(mergeKey)
       const next = { ...board, ...patch }
       set({ board: next })
       persist(db.boards.put(next))
@@ -102,10 +159,12 @@ export const useStore = create<State>()((set, get) => {
       set({ selectedId: item.id, editingId: edit ? item.id : null })
     },
 
-    update(id, patch) {
+    update(id, patch, mergeKey) {
       const current = get().items.find((i) => i.id === id)
       if (!current) return
       const next = keepReachable({ ...current, ...patch } as Item)
+      if ((Object.keys(next) as (keyof Item)[]).every((key) => next[key] === current[key])) return
+      record(mergeKey && `${id}:${mergeKey}`)
       set((s) => ({ items: s.items.map((i) => (i.id === id ? next : i)) }))
       persist(db.items.put(next))
     },
@@ -113,19 +172,17 @@ export const useStore = create<State>()((set, get) => {
     remove(id) {
       const item = get().items.find((i) => i.id === id)
       if (!item) return
+      record()
       set((s) => ({
         items: s.items.filter((i) => i.id !== id),
         selectedId: s.selectedId === id ? null : s.selectedId,
         editingId: s.editingId === id ? null : s.editingId,
         notice: {
           message: 'Élément supprimé.',
-          undo: () => {
-            insert(item)
-            set({ selectedId: item.id, notice: null })
-          },
+          undo: () => get().undo(),
         },
       }))
-      // L'image reste en base jusqu'au prochain démarrage pour permettre l'annulation.
+      // L'image reste en base jusqu'au prochain démarrage : l'historique peut encore la rappeler.
       persist(db.items.delete(id))
     },
 
@@ -143,5 +200,17 @@ export const useStore = create<State>()((set, get) => {
     edit: (id) => set((s) => ({ editingId: id, selectedId: id ?? s.selectedId })),
     notify: (notice) => set({ notice }),
     present: (on) => set({ presenting: on, selectedId: null, editingId: null, notice: null }),
+
+    undo() {
+      const { board, items, past, future } = get()
+      const target = past.at(-1)
+      if (board && target) restore(target, { past: past.slice(0, -1), future: [...future, { board, items }] })
+    },
+
+    redo() {
+      const { board, items, past, future } = get()
+      const target = future.at(-1)
+      if (board && target) restore(target, { past: [...past, { board, items }], future: future.slice(0, -1) })
+    },
   }
 })
