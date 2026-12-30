@@ -22,3 +22,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Exports personnels (sauvegardes et images du tableau)
+visionboard-*.json
+visionboard-*.png
