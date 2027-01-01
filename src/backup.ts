@@ -26,6 +26,17 @@ function toDataUrl(blob: Blob): Promise<string> {
   })
 }
 
+/** Sans `fetch`, qui échoue dans Chrome sur les grandes images quand le disque est presque plein. */
+function fromDataUrl(url: string): Blob {
+  const comma = url.indexOf(',')
+  const type = url.slice('data:'.length, comma).replace(/;base64$/, '')
+  try {
+    return new Blob([Uint8Array.from(atob(url.slice(comma + 1)), (c) => c.charCodeAt(0))], { type })
+  } catch {
+    throw new Error('Une image de cette sauvegarde est abîmée.')
+  }
+}
+
 /** Sauvegarde de tous les tableaux. */
 export async function exportBackup(): Promise<Blob> {
   const [boards, items, images] = await Promise.all([
@@ -125,12 +136,7 @@ export async function readBackup(file: File): Promise<Backup> {
   }
   const boardIds = new Set(boards.map((b) => b.id))
   if (items.some((i) => !boardIds.has(i.boardId))) throw new Error('Cette sauvegarde est incomplète ou abîmée.')
-  const blobs = await Promise.all(
-    (images as { id: string; data: string }[]).map(async (i) => ({
-      id: i.id,
-      blob: await (await fetch(i.data)).blob(),
-    })),
-  )
+  const blobs = (images as { id: string; data: string }[]).map((i) => ({ id: i.id, blob: fromDataUrl(i.data) }))
   const known = new Set(blobs.map((b) => b.id))
   if (items.some((i) => i.type === 'image' && !known.has(i.imageId))) {
     throw new Error('Il manque des images dans cette sauvegarde.')
