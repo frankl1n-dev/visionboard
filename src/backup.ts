@@ -140,7 +140,7 @@ export async function readBackup(file: File): Promise<Backup> {
 
 /**
  * Ajoute les tableaux de la sauvegarde sans jamais toucher aux tableaux existants :
- * tout reçoit de nouveaux identifiants. Renvoie le premier tableau ajouté.
+ * tout reçoit de nouveaux identifiants. Renvoie le tableau ajouté le plus rempli.
  */
 export async function importBackup({ boards, items, images }: Backup): Promise<string> {
   const boardIds = new Map(boards.map((b) => [b.id, crypto.randomUUID() as string]))
@@ -168,5 +168,8 @@ export async function importBackup({ boards, items, images }: Backup): Promise<s
     )
     await db.images.bulkAdd(images.map((i) => ({ ...i, id: imageIds.get(i.id)! })))
   })
-  return boardIds.get(boards[0].id)!
+  // Ouvrir un tableau vide laisserait croire que l'import a échoué.
+  const count = (board: Board) => items.filter((i) => i.boardId === board.id).length
+  const fullest = boards.reduce((best, b) => (count(b) > count(best) ? b : best))
+  return boardIds.get(fullest.id)!
 }
