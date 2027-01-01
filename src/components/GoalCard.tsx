@@ -1,8 +1,7 @@
 import { useToday } from '../quotes'
 import { useStore } from '../store'
+import { formatDate, toggleStep } from '../tasks'
 import { CATEGORIES, goalProgress, type GoalItem } from '../types'
-
-const dateFormat = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })
 
 export function GoalCard({ goal }: { goal: GoalItem }) {
   const update = useStore((s) => s.update)
@@ -20,7 +19,7 @@ export function GoalCard({ goal }: { goal: GoalItem }) {
         {goal.due && (
           <span className={late ? 'font-semibold text-red-700' : 'text-muted'}>
             {late && 'En retard, '}
-            {dateFormat.format(new Date(`${goal.due}T00:00`))}
+            {formatDate(goal.due)}
           </span>
         )}
       </div>
@@ -36,11 +35,7 @@ export function GoalCard({ goal }: { goal: GoalItem }) {
                   className="mt-0.5 size-4 shrink-0"
                   style={{ accentColor: category.color }}
                   checked={step.done}
-                  onChange={(e) =>
-                    update(goal.id, {
-                      steps: goal.steps.map((s) => (s.id === step.id ? { ...s, done: e.target.checked } : s)),
-                    })
-                  }
+                  onChange={(e) => update(goal.id, { steps: toggleStep(goal.steps, step.id, e.target.checked) })}
                 />
                 <span className={`min-w-0 break-words ${step.done ? 'text-muted line-through' : ''}`}>
                   {step.label || 'Étape sans nom'}

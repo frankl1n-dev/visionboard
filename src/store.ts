@@ -3,7 +3,7 @@ import { FIRST_BOARD_ID, db, removeOrphanImages } from './db'
 import { SURFACE, boardWithDefaults, itemWithDefaults, type Board, type Item } from './types'
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never
-export type NewItem = DistributiveOmit<Item, 'id' | 'boardId' | 'zIndex'>
+export type NewItem = DistributiveOmit<Item, 'id' | 'boardId' | 'zIndex' | 'notes' | 'steps'> & Partial<Pick<Item, 'notes' | 'steps'>>
 
 interface Notice {
   message: string
@@ -177,6 +177,8 @@ export const useStore = create<State>()((set, get) => {
       const board = get().board
       if (!board) return
       const item = keepReachable({
+        notes: '',
+        steps: [],
         ...fields,
         id: crypto.randomUUID(),
         boardId: board.id,

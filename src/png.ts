@@ -17,6 +17,7 @@ export async function renderPng(backgroundClass: string): Promise<Blob> {
   const copy = document.createElement('div')
   copy.style.cssText = `position:relative;isolation:isolate;transform-origin:0 0;width:${surface.offsetWidth}px;height:${surface.offsetHeight}px`
   copy.append(...[...surface.querySelectorAll('[data-item]')].map((el) => el.cloneNode(true)))
+  copy.querySelectorAll('[data-badge]').forEach((el) => el.remove())
   page.append(copy)
   host.append(page)
   document.body.append(host)

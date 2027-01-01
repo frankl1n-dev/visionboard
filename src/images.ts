@@ -1,4 +1,5 @@
-import { db } from './db'
+import { useEffect, useState } from 'react'
+import { db, imageUrl } from './db'
 import { useStore } from './store'
 
 function readSize(blob: Blob): Promise<{ width: number; height: number }> {
@@ -54,4 +55,20 @@ export async function addImages(files: File[], center: { x: number; y: number })
       message: `Impossible d’ajouter ${failed.join(', ')}. Essaie un fichier JPG, PNG ou WebP.`,
     })
   }
+}
+
+/** `undefined` pendant le chargement, `null` si l'image est introuvable. */
+export function useImageUrl(imageId: string) {
+  const [url, setUrl] = useState<string | null | undefined>(undefined)
+  useEffect(() => {
+    let active = true
+    imageUrl(imageId).then(
+      (u) => active && setUrl(u),
+      () => active && setUrl(null),
+    )
+    return () => {
+      active = false
+    }
+  }, [imageId])
+  return url
 }

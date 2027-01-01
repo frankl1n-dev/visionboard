@@ -5,6 +5,7 @@ import {
   FASTENERS,
   FONTS,
   FRAMES,
+  PRIORITIES,
   boardWithDefaults,
   itemWithDefaults,
   type Board,
@@ -13,8 +14,8 @@ import {
 } from './types'
 
 const FORMAT = 'visionboard'
-/** 1 : première version. 2 : fonds, polices, cadres et fixations. 3 : plusieurs tableaux, citations. */
-const VERSION = 3
+/** 1 : première version. 2 : fonds, polices, cadres et fixations. 3 : plusieurs tableaux, citations. 4 : tâches et notes. */
+const VERSION = 4
 
 function toDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -45,16 +46,27 @@ type Obj = Record<string, unknown>
 const isObj = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v)
 const isStr = (v: unknown): v is string => typeof v === 'string'
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
-/** Champ ajouté en version 2 : absent des anciennes sauvegardes, sinon valeur connue. */
+/** Champ absent des anciennes sauvegardes, sinon valeur connue. */
 const isOptionalKey = (v: unknown, of: object) => v === undefined || (isStr(v) && Object.hasOwn(of, v))
 
 function isBoard(v: unknown): v is Omit<Board, 'background'> & Partial<Board> {
   return isObj(v) && isStr(v.id) && isStr(v.title) && isNum(v.createdAt) && isOptionalKey(v.background, BACKGROUNDS)
 }
 
+const isSubStep = (v: unknown): v is Obj => isObj(v) && isStr(v.id) && isStr(v.label) && typeof v.done === 'boolean'
+
+/** Échéance, priorité et sous-tâches datent de la version 4. */
+const isStep = (v: unknown) =>
+  isSubStep(v) &&
+  (v.due === undefined || isStr(v.due)) &&
+  isOptionalKey(v.priority, PRIORITIES) &&
+  (v.subs === undefined || (Array.isArray(v.subs) && v.subs.every(isSubStep)))
+
 function isItem(v: unknown): v is Item {
   if (!isObj(v) || !isStr(v.id)) return false
   if (![v.x, v.y, v.width, v.height, v.rotation, v.zIndex].every(isNum)) return false
+  if (v.notes !== undefined && !isStr(v.notes)) return false
+  if (v.steps !== undefined && !(Array.isArray(v.steps) && v.steps.every(isStep))) return false
   switch (v.type) {
     case 'image':
       return (
@@ -76,8 +88,7 @@ function isItem(v: unknown): v is Item {
         isStr(v.due) &&
         isNum(v.progress) &&
         isOptionalKey(v.fastener, FASTENERS) &&
-        Array.isArray(v.steps) &&
-        v.steps.every((s) => isObj(s) && isStr(s.id) && isStr(s.label) && typeof s.done === 'boolean')
+        Array.isArray(v.steps)
       )
     default:
       return false

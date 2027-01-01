@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { Canvas } from './components/Canvas'
 import { GoalEditor } from './components/GoalEditor'
+import { ItemPage } from './components/ItemPage'
 import { QuoteEditor } from './components/QuoteEditor'
 import { Toolbar } from './components/Toolbar'
+import { db } from './db'
 import { addImages } from './images'
+import { closePage, openPageId, useOpenPageId } from './route'
 import { useStore } from './store'
-import { BACKGROUNDS, TEXT_COLORS } from './types'
+import { BACKGROUNDS, TEXT_COLORS, type Item } from './types'
 
 /** Champs où Ctrl+Z, Suppr et Ctrl+V agissent sur le texte saisi. */
 const isTextField = (target: EventTarget | null) =>
@@ -16,6 +19,13 @@ const isTextField = (target: EventTarget | null) =>
 const isTyping = (target: EventTarget | null) =>
   target instanceof Element && target.closest('input, textarea, select, dialog') !== null
 
+/** Sur une page, Ctrl+Z ne touche qu'aux tâches et notes affichées, pas au tableau caché derrière. */
+function changesPage(snapshot: { items: Item[] } | undefined, id: string) {
+  const current = useStore.getState().items.find((i) => i.id === id)
+  const other = snapshot?.items.find((i) => i.id === id)
+  return !!current && !!other && (current.steps !== other.steps || current.notes !== other.notes)
+}
+
 export default function App() {
   const boardId = useStore((s) => s.board?.id)
   const empty = useStore((s) => s.items.length === 0)
@@ -24,6 +34,8 @@ export default function App() {
   const loadError = useStore((s) => s.loadError)
   const notice = useStore((s) => s.notice)
   const editing = useStore((s) => s.items.find((i) => i.id === s.editingId))
+  const pageId = useOpenPageId()
+  const page = useStore((s) => (pageId ? s.items.find((i) => i.id === pageId) : undefined))
   const scrollRef = useRef<HTMLDivElement>(null)
 
   const center = useCallback(() => {
@@ -40,6 +52,27 @@ export default function App() {
     // Demande au navigateur de ne pas purger les données quand le disque se remplit.
     void navigator.storage?.persist?.()
   }, [])
+
+  // Adresse d'un élément absent du tableau ouvert : ouvre son tableau, ou revient si l'élément n'existe plus.
+  useEffect(() => {
+    if (!pageId || !boardId || page) return
+    let active = true
+    void db.items.get(pageId).then(
+      (item) => {
+        if (!active) return
+        if (item && item.boardId !== boardId) return useStore.getState().load(item.boardId)
+        closePage()
+        useStore.getState().notify({ message: 'Cet élément n’existe plus.' })
+      },
+      (error: unknown) => {
+        console.error(error)
+        if (active) closePage()
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [pageId, boardId, page])
 
   useEffect(() => {
     const onChange = () => {
@@ -79,8 +112,19 @@ export default function App() {
       if (mod && (key === 'z' || key === 'y')) {
         if (isTextField(e.target)) return
         e.preventDefault()
-        if (key === 'y' || e.shiftKey) useStore.getState().redo()
-        else useStore.getState().undo()
+        const { past, future, undo, redo } = useStore.getState()
+        const forward = key === 'y' || e.shiftKey
+        const id = openPageId()
+        if (id && !changesPage((forward ? future : past).at(-1), id)) return
+        if (forward) redo()
+        else undo()
+        return
+      }
+      if (openPageId()) {
+        // Dans un champ, Échap rend d'abord la main ; un second appui ferme la page.
+        if (e.key !== 'Escape') return
+        if (isTyping(e.target)) (e.target as HTMLElement).blur()
+        else closePage()
         return
       }
       const { selectedId, items, remove, duplicate, select, update } = useStore.getState()
@@ -103,7 +147,7 @@ export default function App() {
     }
 
     function onPaste(e: ClipboardEvent) {
-      if (useStore.getState().presenting || isTextField(e.target) || !e.clipboardData) return
+      if (useStore.getState().presenting || openPageId() || isTextField(e.target) || !e.clipboardData) return
       const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'))
       const text = e.clipboardData.getData('text/plain').trim()
       const { x, y } = center()
@@ -140,8 +184,12 @@ export default function App() {
 
   return (
     <div className="flex h-full flex-col">
-      {!presenting && <Toolbar center={center} onPresent={onPresent} />}
-      <main className="relative flex min-h-0 flex-1">
+      {!presenting && (
+        <div inert={!!page}>
+          <Toolbar center={center} onPresent={onPresent} />
+        </div>
+      )}
+      <main inert={!!page} className="relative flex min-h-0 flex-1">
         <Canvas key={boardId} scrollRef={scrollRef} />
         {editing?.type === 'goal' && <GoalEditor key={editing.id} goal={editing} />}
         {editing?.type === 'quote' && <QuoteEditor key={editing.id} quote={editing} />}
@@ -153,6 +201,7 @@ export default function App() {
           </div>
         )}
       </main>
+      {page && !presenting && <ItemPage key={page.id} item={page} />}
       {notice && (
         <div
           role="status"

@@ -1,19 +1,10 @@
-import { useState } from 'react'
+import { openPage } from '../route'
 import { useStore } from '../store'
 import { CATEGORIES, type Category, type GoalItem } from '../types'
 
 export function GoalEditor({ goal }: { goal: GoalItem }) {
   const { update, edit } = useStore.getState()
-  const [newStep, setNewStep] = useState('')
   const save = (patch: Partial<GoalItem>, mergeKey?: string) => update(goal.id, patch, mergeKey)
-
-  function addStep(e: React.FormEvent) {
-    e.preventDefault()
-    const label = newStep.trim()
-    if (!label) return
-    save({ steps: [...goal.steps, { id: crypto.randomUUID(), label, done: false }] })
-    setNewStep('')
-  }
 
   return (
     <aside
@@ -52,39 +43,13 @@ export function GoalEditor({ goal }: { goal: GoalItem }) {
       </label>
 
       <div className="space-y-2 text-sm">
-        <h3 className="font-medium">Étapes</h3>
-        {goal.steps.map((step, index) => (
-          <div key={step.id} className="flex gap-2">
-            <input
-              className="field"
-              aria-label={`Étape ${index + 1}`}
-              value={step.label}
-              onChange={(e) =>
-                save(
-                  { steps: goal.steps.map((s) => (s.id === step.id ? { ...s, label: e.target.value } : s)) },
-                  `step-${step.id}`,
-                )
-              }
-            />
-            <button
-              className="btn"
-              aria-label={`Retirer l’étape ${index + 1}`}
-              onClick={() => save({ steps: goal.steps.filter((s) => s.id !== step.id) })}
-            >
-              Retirer
-            </button>
-          </div>
-        ))}
-        <form className="flex gap-2" onSubmit={addStep}>
-          <input
-            className="field"
-            aria-label="Nouvelle étape"
-            placeholder="Nouvelle étape"
-            value={newStep}
-            onChange={(e) => setNewStep(e.target.value)}
-          />
-          <button className="btn">Ajouter</button>
-        </form>
+        <h3 className="font-medium">Tâches et notes</h3>
+        {goal.steps.length > 0 && (
+          <p className="text-muted">
+            {goal.steps.filter((s) => s.done).length} sur {goal.steps.length} terminée(s)
+          </p>
+        )}
+        <button className="btn" onClick={() => openPage(goal.id)}>Ouvrir la page</button>
       </div>
 
       {goal.steps.length === 0 && (

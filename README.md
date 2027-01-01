@@ -40,6 +40,8 @@ Application entièrement côté navigateur : ni serveur applicatif, ni compte, n
 | `src/store.ts` | État, actions, historique et enregistrement |
 | `src/db.ts` | Schéma IndexedDB et accès aux images |
 | `src/backup.ts` | Export, vérification et import des sauvegardes |
+| `src/tasks.ts` | Opérations sur les tâches |
+| `src/route.ts` | Adresse de la page d'un élément |
 | `src/png.ts` | Export en image |
 | `src/quotes.ts` | Citation du jour |
 | `src/components/` | Tableau, éléments, barre d'outils et panneaux |
@@ -61,6 +63,9 @@ Pour l'arrêter définitivement : `systemctl --user disable --now visionboard`.
 ## Utilisation
 
 **Plein écran** affiche le tableau sans aucun bouton, cadré sur son contenu ; `Échap` pour revenir.
+
+**Ouvrir la page**, sur un élément sélectionné, affiche ses tâches (échéance, priorité, sous-tâches) et ses notes.
+Un double-clic ouvre aussi la page d'une image. `Échap` ou Précédent pour revenir au tableau.
 
 **Image PNG** crée une image cadrée comme en plein écran, aux proportions de l'écran.
 

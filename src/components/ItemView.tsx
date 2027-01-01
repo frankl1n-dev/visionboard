@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { imageUrl } from '../db'
+import { useEffect, useLayoutEffect, useRef } from 'react'
+import { useImageUrl } from '../images'
 import { quoteOfDay, useToday } from '../quotes'
+import { openPage } from '../route'
 import { useStore } from '../store'
 import { BACKGROUNDS, FONTS, displayColor, type ImageItem, type Item, type QuoteItem, type TextItem } from '../types'
 import { GoalCard } from './GoalCard'
@@ -13,6 +14,7 @@ interface Props {
 
 export function ItemView({ item, editing, onPress }: Props) {
   const edit = useStore((s) => s.edit)
+  const presenting = useStore((s) => s.presenting)
   return (
     <div
       data-item={item.id}
@@ -24,29 +26,33 @@ export function ItemView({ item, editing, onPress }: Props) {
         transform: `translate(${item.x}px, ${item.y}px) rotate(${item.rotation}deg)`,
       }}
       onMouseDown={(e) => onPress(item.id, e)}
-      onDoubleClick={() => item.type !== 'image' && edit(item.id)}
+      onDoubleClick={() => (item.type === 'image' ? openPage(item.id) : edit(item.id))}
     >
       {item.type === 'image' && <ImageContent item={item} />}
       {item.type === 'text' && <TextContent item={item} editing={editing} />}
       {item.type === 'quote' && <QuoteContent item={item} />}
       {item.type === 'goal' && <GoalCard goal={item} />}
       {(item.type === 'image' || item.type === 'goal') && item.fastener !== 'none' && <span className={`fastener-${item.fastener}`} />}
+      {/* La carte d'un objectif montre déjà ses étapes et sa progression. */}
+      {item.type !== 'goal' && item.steps.length > 0 && !presenting && (
+        <button
+          data-badge
+          title="Ouvrir la page"
+          aria-label={`Ouvrir la page, ${item.steps.filter((s) => s.done).length} tâche(s) terminée(s) sur ${item.steps.length}`}
+          className="absolute right-6 -bottom-3 rounded-full bg-ink px-2 py-0.5 text-xs font-semibold text-white tabular-nums shadow ring-1 ring-white/60"
+          // Sans sélection : les poignées qui apparaîtraient sous le pointeur avaleraient le clic.
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={() => openPage(item.id)}
+        >
+          {item.steps.filter((s) => s.done).length}/{item.steps.length}
+        </button>
+      )}
     </div>
   )
 }
 
 function ImageContent({ item }: { item: ImageItem }) {
-  const [url, setUrl] = useState<string | null | undefined>(undefined)
-  useEffect(() => {
-    let active = true
-    imageUrl(item.imageId).then(
-      (u) => active && setUrl(u),
-      () => active && setUrl(null),
-    )
-    return () => {
-      active = false
-    }
-  }, [item.imageId])
+  const url = useImageUrl(item.imageId)
 
   if (url === null) {
     return (

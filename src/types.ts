@@ -63,10 +63,27 @@ export interface StoredImage {
   blob: Blob
 }
 
-export interface Step {
+export const PRIORITIES = {
+  none: { label: 'Aucune', color: '#2f6f62' },
+  haute: { label: 'Haute', color: '#b3261e' },
+  moyenne: { label: 'Moyenne', color: '#96590a' },
+  basse: { label: 'Basse', color: '#2b5fa8' },
+} as const
+
+export type Priority = keyof typeof PRIORITIES
+
+export interface SubStep {
   id: string
   label: string
   done: boolean
+}
+
+/** Tâche d'un élément ; sur un objectif, c'est aussi une étape affichée sur la carte. */
+export interface Step extends SubStep {
+  /** Date au format AAAA-MM-JJ, ou chaîne vide. */
+  due: string
+  priority: Priority
+  subs: SubStep[]
 }
 
 interface ItemBase {
@@ -79,6 +96,8 @@ interface ItemBase {
   height: number
   rotation: number
   zIndex: number
+  notes: string
+  steps: Step[]
 }
 
 export interface ImageItem extends ItemBase {
@@ -107,7 +126,6 @@ export interface GoalItem extends ItemBase {
   due: string
   /** Progression manuelle, utilisée seulement quand il n'y a aucune étape. */
   progress: number
-  steps: Step[]
   fastener: Fastener
 }
 
@@ -128,8 +146,13 @@ export function boardWithDefaults(board: Omit<Board, 'background'> & Partial<Boa
   return { ...board, background: board.background ?? 'pointille' }
 }
 
-/** Complète un élément créé avant l'ajout des polices, cadres et fixations. */
-export function itemWithDefaults(item: Item): Item {
+/** Complète un élément créé avant l'ajout des polices, cadres, fixations, tâches et notes. */
+export function itemWithDefaults(stored: Item): Item {
+  const item: Item = {
+    ...stored,
+    notes: stored.notes ?? '',
+    steps: (stored.steps ?? []).map((s) => ({ ...s, due: s.due ?? '', priority: s.priority ?? 'none', subs: s.subs ?? [] })),
+  }
   switch (item.type) {
     case 'image':
       return { ...item, frame: item.frame ?? 'none', caption: item.caption ?? '', fastener: item.fastener ?? 'none' }
@@ -149,7 +172,8 @@ export function reframe(item: ImageItem, frame: Frame): Partial<ImageItem> {
   return { frame, height: Math.max(40, Math.round(height)) }
 }
 
+export const stepsProgress = (steps: Step[]) => Math.round((steps.filter((s) => s.done).length / steps.length) * 100)
+
 export function goalProgress(goal: GoalItem): number {
-  if (goal.steps.length === 0) return goal.progress
-  return Math.round((goal.steps.filter((s) => s.done).length / goal.steps.length) * 100)
+  return goal.steps.length === 0 ? goal.progress : stepsProgress(goal.steps)
 }

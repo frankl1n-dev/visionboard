@@ -4,6 +4,7 @@ import { exportBackup, importBackup, readBackup } from '../backup'
 import { download } from '../download'
 import { addImages } from '../images'
 import { renderPng } from '../png'
+import { openPage } from '../route'
 import { useStore } from '../store'
 import {
   BACKGROUNDS,
@@ -227,6 +228,7 @@ export function Toolbar({ center, onPresent }: Props) {
         )}
         {selected && (
           <>
+            <button className="btn" onClick={() => openPage(selected.id)}>Ouvrir la page</button>
             {selected.type !== 'image' && <button className="btn" onClick={() => edit(selected.id)}>Modifier</button>}
             <button className="btn" onClick={() => restack(selected.id, 'front')}>Premier plan</button>
             <button className="btn" onClick={() => restack(selected.id, 'back')}>Arrière-plan</button>
